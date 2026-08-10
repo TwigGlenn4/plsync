@@ -69,6 +69,7 @@ YDL_DATA_OPTS = {
   'cookiefile': "",
   'extract_flat': True,  # Extract only the video information, not the actual videos
   'force_generic_extractor': True,
+  'extractor_args': {'youtubetab': {'skip': ['webpage']}},
   'noplaylist': False,
   'quiet': True,  # Suppress console output
   'no_warnings': True, # Hide "YouTube Music is not directly supported" warning
@@ -174,20 +175,50 @@ def find_playlist_songs_ytdlp(playlist_link:str) -> list[str]:
   found_songs: list[str] = []
   playlist_info: dict = {}
 
-  with YoutubeDL(YDL_DATA_OPTS) as ytdl: # type: ignore[arg-type]
+  with YoutubeDL(YDL_DATA_OPTS) as ytdl_adjusted_playlist: # type: ignore[arg-type]
     try:
-      playlist_info = dict( ytdl.extract_info(playlist_link, download=False) ) # explicitly cast YoutubeDL._InfoDict to dict
+      playlist_info = dict( ytdl_adjusted_playlist.extract_info(playlist_link, download=False) ) # explicitly cast YoutubeDL._InfoDict to dict
     except (DownloadError, ExtractorError):
       # ytdl.extract_info() already printed an error message
       return []
 
 
   if "_type" in playlist_info and playlist_info["_type"] == "playlist":
-    print(f"found playlist \"{playlist_info['title']}\" containing {playlist_info['playlist_count']} songs")
+    playlist_count = playlist_info['playlist_count']
+    print(f"found playlist \"{playlist_info['title']}\" containing {playlist_count} songs")
     for song in playlist_info["entries"]:
       slug = song['id']
       found_songs.append(slug)
       # print("    "+slug)
+    prev_max_requested_entry = 0
+    max_requested_entry = max(playlist_info["requested_entries"])
+
+    # if playlist count not reached, request more tracks starting at first entry number not seen
+    while len(found_songs) < playlist_count:
+      print(f"    INFO: Only got {max_requested_entry - prev_max_requested_entry} tracks, requesting remaining tracks...")
+      request_more_items_opts = YDL_DATA_OPTS.copy()
+      request_more_items_opts["playlist_items"] = f"{max_requested_entry+1}:"
+
+      # new YoutubeDL object with new options including playlist_items key
+      with YoutubeDL(request_more_items_opts) as ytdl_adjusted_playlist: # type: ignore[arg-type]
+        try:
+          playlist_info = dict( ytdl_adjusted_playlist.extract_info(playlist_link, download=False) ) # explicitly cast YoutubeDL._InfoDict to dict
+        except (DownloadError, ExtractorError):
+          # ytdl.extract_info() already printed an error message
+          print("YT-DLP errored while fetching remainder of playlist, continuing with tracks already collected.")
+          return found_songs # return songs found by previous requests
+
+      # inform user if no entries returned
+      if len(playlist_info["entries"]) < 1:
+        print("    No tracks returned by last request, continuing with tracks already collected")
+        break
+      # actually parse the new entries
+      for song in playlist_info["entries"]:
+        slug = song['id']
+        found_songs.append(slug)
+      prev_max_requested_entry = max_requested_entry
+      max_requested_entry = max(playlist_info["requested_entries"])
+
 
   elif "duration_string" in playlist_info:
     print(f"found video \"{playlist_info['title']}\" by {playlist_info['channel']}")
@@ -209,6 +240,7 @@ def get_songs_needed(local_songs:list[str], remote_songs:list[str]) -> list[str]
     if song not in local_songs:
       songs_needed.append(song)
 
+  deduplicate_inplace(songs_needed)
   return songs_needed
 
 
@@ -248,6 +280,12 @@ def deduplicate(list1:list, list2:list):
     if item not in list1:
       list1.append(item)
   return list1
+
+def deduplicate_inplace(list: list):
+  """Removes duplicate items leaving only the last occurrence"""
+  for item in list:
+    while list.count(item) > 1:
+      list.remove(item)
 
 
 def download_playlist(download_path: str, playlist_urls: list[str], config: dict) -> int:
