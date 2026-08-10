@@ -191,34 +191,35 @@ def find_playlist_songs_ytdlp(playlist_link:str) -> list[str]:
       slug = song['id']
       found_songs.append(slug)
       # print("    "+slug)
-    prev_max_requested_entry = 0
-    max_requested_entry = max(playlist_info["requested_entries"])
-
-    # if playlist count not reached, request more tracks starting at first entry number not seen
-    while len(found_songs) < playlist_count:
-      print(f"    INFO: Only got {max_requested_entry - prev_max_requested_entry} tracks, requesting remaining tracks...")
-      request_more_items_opts = YDL_DATA_OPTS.copy()
-      request_more_items_opts["playlist_items"] = f"{max_requested_entry+1}:"
-
-      # new YoutubeDL object with new options including playlist_items key
-      with YoutubeDL(request_more_items_opts) as ytdl_adjusted_playlist: # type: ignore[arg-type]
-        try:
-          playlist_info = dict( ytdl_adjusted_playlist.extract_info(playlist_link, download=False) ) # explicitly cast YoutubeDL._InfoDict to dict
-        except (DownloadError, ExtractorError):
-          # ytdl.extract_info() already printed an error message
-          print("YT-DLP errored while fetching remainder of playlist, continuing with tracks already collected.")
-          return found_songs # return songs found by previous requests
-
-      # inform user if no entries returned
-      if len(playlist_info["entries"]) < 1:
-        print("    No tracks returned by last request, continuing with tracks already collected")
-        break
-      # actually parse the new entries
-      for song in playlist_info["entries"]:
-        slug = song['id']
-        found_songs.append(slug)
-      prev_max_requested_entry = max_requested_entry
+    if "requested_entries" in playlist_info and len(found_songs) < playlist_count:
+      prev_max_requested_entry = 0
       max_requested_entry = max(playlist_info["requested_entries"])
+
+      # if playlist count not reached, request more tracks starting at first entry number not seen
+      while len(found_songs) < playlist_count:
+        print(f"    INFO: Only got {max_requested_entry - prev_max_requested_entry} tracks, requesting remaining tracks...")
+        request_more_items_opts = YDL_DATA_OPTS.copy()
+        request_more_items_opts["playlist_items"] = f"{max_requested_entry+1}:"
+
+        # new YoutubeDL object with new options including playlist_items key
+        with YoutubeDL(request_more_items_opts) as ytdl_adjusted_playlist: # type: ignore[arg-type]
+          try:
+            playlist_info = dict( ytdl_adjusted_playlist.extract_info(playlist_link, download=False) ) # explicitly cast YoutubeDL._InfoDict to dict
+          except (DownloadError, ExtractorError):
+            # ytdl.extract_info() already printed an error message
+            print("YT-DLP errored while fetching remainder of playlist, continuing with tracks already collected.")
+            return found_songs # return songs found by previous requests
+
+        # inform user if no entries returned
+        if len(playlist_info["entries"]) < 1:
+          print("    No tracks returned by last request, continuing with tracks already collected")
+          break
+        # actually parse the new entries
+        for song in playlist_info["entries"]:
+          slug = song['id']
+          found_songs.append(slug)
+        prev_max_requested_entry = max_requested_entry
+        max_requested_entry = max(playlist_info["requested_entries"])
 
 
   elif "duration_string" in playlist_info:
