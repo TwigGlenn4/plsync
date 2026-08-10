@@ -62,7 +62,8 @@ YDL_OPTS = {
   'retries': 1,
   'warn_when_outdated': True,
   'quiet': True,
-  'writethumbnail': True
+  'writethumbnail': True,
+  'nopart': True
 }
 
 YDL_DATA_OPTS = {
@@ -250,6 +251,8 @@ def download_song(ytdl:YoutubeDL, slug:str) -> str:
   error = ""
   try:
     track_info = ytdl.extract_info(slug, download=False)
+    if not track_info:
+      return slug
     if "artists" in track_info:
       print(track_info["artists"][0], end="")
     elif "channel" in track_info:
