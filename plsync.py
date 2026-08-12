@@ -70,7 +70,7 @@ YDL_DATA_OPTS = {
   'cookiefile': "",
   'extract_flat': True,  # Extract only the video information, not the actual videos
   'force_generic_extractor': True,
-  'extractor_args': {'youtubetab': {'skip': ['webpage']}},
+  'extractor_args': {'youtubetab': {'skip': ['webpage', 'authcheck']}},
   'noplaylist': False,
   'quiet': True,  # Suppress console output
   'no_warnings': True, # Hide "YouTube Music is not directly supported" warning
