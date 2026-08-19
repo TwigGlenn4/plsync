@@ -1,19 +1,26 @@
 #!/usr/bin/python3
-# Twig Griffin
-# Download a playlist from YouTube/YouTube Music, without redownloading existing tracks.
-# * Detects existing tracks using the 'purl' metadata tag populated with the URL by yt-dlp by default
-# Dependencies
-#   tinytag - read metadata on existing tracks
-#   yt-dlp - get playlist information and download tracks
-#   rsgain - automatically adjust ReplayGain metadata for a more consistent volume across tracks
-#   yt-dlp-ejs, deno - solve JS challenges required by YouTube
-# Install Dependencies
-#   pip3 install tinytag yt-dlp yt-dlp-ejs
-#   apt install rsgain deno
+"""
+Author: TwigGlenn4
+Download a playlist from YouTube/YouTube Music, without redownloading existing tracks.
+* Detects existing tracks using the 'purl' metadata tag populated with the URL by yt-dlp by default
+
+Dependencies
+  tinytag - read metadata on existing tracks
+  yt-dlp - get playlist information and download tracks
+  rsgain - automatically adjust ReplayGain metadata for a more consistent volume across tracks
+  yt-dlp-ejs, deno - solve JS challenges required by YouTube
+
+Install Dependencies (rsgain is optional)
+  pip3 install -U tinytag yt-dlp yt-dlp-ejs
+  apt install deno rsgain
+  winget install deno
+  * On windows, rsgain can be installed using Scoop or by downloading the executable from the GitHub's README (https://github.com/complexlogic/rsgain) and adding it to your Path
+"""
 
 import argparse
 import json
 from os import getcwd, listdir, makedirs, path
+from shutil import which
 
 from tinytag import TinyTag
 from yt_dlp import YoutubeDL
@@ -24,6 +31,7 @@ DEFAULT_CONFIG = {
   "ask_before_downloading": True,
   "cookies_path": "~/.config/plsync/cookies.txt",
   "filename_format": "%(artist,channel|Unknown)s - %(track,title|Unknown)s.%(ext)s",
+  "normalize_volume": True,
   "ytdlp_quiet": False,
   "playlists": [
     {
@@ -44,7 +52,8 @@ YDL_OPTS = {
   'ignoreerrors': 'only_download',
   'outtmpl': {'default': '%(artist,channel|Unknown)s - %(track,title|Unknown)s.%(ext)s',
       'pl_thumbnail': ''},
-  'postprocessors': [{'key': 'FFmpegExtractAudio',
+  'postprocessors': [
+    {'key': 'FFmpegExtractAudio',
       'nopostoverwrites': False,
       'preferredcodec': 'mp3',
       'preferredquality': '5'},
@@ -55,10 +64,7 @@ YDL_OPTS = {
     {'already_have_thumbnail': False, 'key': 'EmbedThumbnail'},
     {'key': 'FFmpegConcat',
       'only_multi_video': True,
-      'when': 'playlist'},
-    {'exec_cmd': ['rsgain custom -c a -l -10'],
-      'key': 'Exec',
-      'when': 'after_move'}],
+      'when': 'playlist'}],
   'retries': 1,
   'warn_when_outdated': True,
   'quiet': True,
@@ -104,20 +110,28 @@ def read_config_file(config_path: str) -> dict:
   # expand and sanitize cookies_path
   config["cookies_path"] = expand_path(config["cookies_path"])
   if not path.isfile(config["cookies_path"]):
-    print(f"[CONFIG] could not open cookie file \"{config["cookies_path"]}\"")
+    print(f"[CONFIG] Could not open cookie file \"{config["cookies_path"]}\"")
     config["cookies_path"] = None
 
   # store yt-dlp cookie file
   YDL_OPTS["cookiefile"] = config["cookies_path"]
   YDL_DATA_OPTS["cookiefile"] = config["cookies_path"]
-
   YDL_OPTS["quiet"] = config["ytdlp_quiet"]
-  if config["ytdlp_quiet"]: # if ytdlp_quiet, also make rsgain quiet
-    for post_processor in YDL_OPTS["postprocessors"]:
-      if "exec_cmd" in post_processor:
-        if post_processor["exec_cmd"][0][:6] == "rsgain":
-          post_processor["exec_cmd"][0] += " -q"
 
+  if config["normalize_volume"]:
+    # verify that rsgain exists on the system
+    if not which("rsgain"):
+      print("[CONFIG] Could not find executable for rsgain, disabling normalize_volume config")
+    # actually add the rsgain postprocessor
+    rsgain_cmd: str = 'rsgain custom -c a -l -10'
+    if config["ytdlp_quiet"]: # also make rsgain quiet if quiet flag is set.
+      rsgain_cmd += " -q"
+
+    YDL_OPTS["postprocessors"].append(
+      {'exec_cmd': [rsgain_cmd],
+        'key': 'Exec',
+        'when': 'after_move'}
+    )
   # verify playlist list
   for playlist in config["playlists"]:
     if "path" not in playlist or "urls" not in playlist: # if playlist is malformed, skip it
@@ -380,7 +394,7 @@ def write_config(new_config_path: str) -> int:
 
 def main():
 
-  parser = argparse.ArgumentParser(description="Synchronize youtube playlists into folders with reduced redownloading")
+  parser = argparse.ArgumentParser(description="Synchronize youtube playlists into folders without redownloading tracks")
   parser.add_argument("-c", "--config", type=str, default=CONFIG_PATH, help="Path to config file (default: \"~/.config/plsync/config.json\").")
   parser.add_argument("-w", "--wconf", type=str, nargs="?", default="", const=CONFIG_PATH, help="Write a default config file at the given path (default: \"~/.config/plsync/config.json\").")
   prompt_group = parser.add_mutually_exclusive_group()

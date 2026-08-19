@@ -2,7 +2,8 @@
   "ask_before_downloading": true,
   "cookies_path": "~/.config/plsync/cookies.txt",
   "filename_format": "%(artist,channel|Unknown)s - %(track,title|Unknown)s.%(ext)s",
-  "ytdlp_quiet": false,
+  "normalize_volume": true,
+  "ytdlp_quiet": true,
   "playlists": [
     {
       "path": "~/Music/Tracks",
