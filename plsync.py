@@ -11,10 +11,10 @@ Dependencies
   yt-dlp-ejs, deno - solve JS challenges required by YouTube
 
 Install Dependencies (rsgain is optional)
-  pip3 install -U tinytag yt-dlp yt-dlp-ejs
-  apt install deno rsgain
-  winget install deno
-  * On windows, rsgain can be installed using Scoop or by downloading the executable from the GitHub's README (https://github.com/complexlogic/rsgain) and adding it to your Path
+  pip3 install -U tinytag yt-dlp yt-dlp-ejs deno
+  apt install rsgain
+  * On windows, rsgain can be installed using Scoop or by downloading the executable from the GitHub's README (https://github.com/complexlogic/rsgain)
+    and adding it to your Path as described in the installion section (https://github.com/complexlogic/rsgain#installation)
 """
 
 import argparse
@@ -32,11 +32,11 @@ DEFAULT_CONFIG = {
   "cookies_path": "~/.config/plsync/cookies.txt",
   "filename_format": "%(artist,channel|Unknown)s - %(track,title|Unknown)s.%(ext)s",
   "normalize_volume": True,
-  "ytdlp_quiet": False,
+  "ytdlp_quiet": True,
   "playlists": [
     {
       "path": "~/Music/Tracks",
-      "urls": [ "https://music.youtube.com/playlist?list=OLAK5uy_k8FKntOa4ITd-iDboWkQD-0z0Ju__9cEk",
+      "urls": [ "https://music.youtube.com/watch?v=dQw4w9WgXcQ",
                 "https://music.youtube.com/playlist?list=OLAK5uy_nYgA6_SXlD09Kc6G0TmA91je3qDeD9lzs" ]
     }
   ]
