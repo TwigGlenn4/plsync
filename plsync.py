@@ -24,15 +24,17 @@ from shutil import which
 
 from tinytag import TinyTag
 from yt_dlp import YoutubeDL
+from yt_dlp.postprocessor.metadataparser import MetadataParserPP
 from yt_dlp.utils import DownloadError, ExtractorError, PostProcessingError
 
 CONFIG_PATH = "~/.config/plsync/config.json"
 DEFAULT_CONFIG = {
   "ask_before_downloading": True,
   "cookies_path": "~/.config/plsync/cookies.txt",
-  "filename_format": "%(artist,channel|Unknown)s - %(track,title|Unknown)s.%(ext)s",
+  "filename_format": "%(artists.0,artist,channel|Unknown)s - %(track,title|Unknown)s.%(ext)s",
   "normalize_volume": True,
   "ytdlp_quiet": True,
+  "single_artist_metadata": False,
   "playlists": [
     {
       "path": "~/Music/Tracks",
@@ -44,14 +46,14 @@ DEFAULT_CONFIG = {
 
 
 YDL_OPTS = {
+  # 'verbose': 'true',
   'cookiefile': "",
   'extract_flat': 'discard_in_playlist',
   'final_ext': 'mp3',
   'format': 'bestaudio/best',
   'fragment_retries': 2,
   'ignoreerrors': 'only_download',
-  'outtmpl': {'default': '%(artist,channel|Unknown)s - %(track,title|Unknown)s.%(ext)s',
-      'pl_thumbnail': ''},
+  'outtmpl': {'default': '', 'pl_thumbnail': ''}, # default is replaced by filename_format in config
   'postprocessors': [
     {'key': 'FFmpegExtractAudio',
       'nopostoverwrites': False,
@@ -64,7 +66,8 @@ YDL_OPTS = {
     {'already_have_thumbnail': False, 'key': 'EmbedThumbnail'},
     {'key': 'FFmpegConcat',
       'only_multi_video': True,
-      'when': 'playlist'}],
+      'when': 'playlist'},
+    ],
   'retries': 1,
   'warn_when_outdated': True,
   'quiet': True,
@@ -105,7 +108,9 @@ def read_config_file(config_path: str) -> dict:
   except IOError:
     print(f"Could not open config file \"{config_path}\", using defaults.")
     config = DEFAULT_CONFIG.copy()
+  return config
 
+def parse_config(config: dict) -> None:
 
   # expand and sanitize cookies_path
   config["cookies_path"] = expand_path(config["cookies_path"])
@@ -132,6 +137,17 @@ def read_config_file(config_path: str) -> dict:
         'key': 'Exec',
         'when': 'after_move'}
     )
+  if config["single_artist_metadata"]:
+    # verify that rsgain exists on the system
+    YDL_OPTS["postprocessors"].append(
+      {'key': 'MetadataParser',
+        'when': 'pre_process',
+        'actions': [
+          (MetadataParserPP.Actions.INTERPRET, '%(artists.0,artist)s', 'artist'),
+          (MetadataParserPP.Actions.INTERPRET, '%(artists.0,artist)s', 'meta_artist')
+        ]
+      }
+    )
   # verify playlist list
   for playlist in config["playlists"]:
     if "path" not in playlist or "urls" not in playlist: # if playlist is malformed, skip it
@@ -139,8 +155,6 @@ def read_config_file(config_path: str) -> dict:
       print("[CONFIG] malformed playlist (missing \"path\" or \"urls\" keys):", playlist)
     else:
       playlist["path"] = expand_path(playlist["path"])
-
-  return config
 
 
 def get_youtube_slug( link:str ) -> str:
@@ -370,12 +384,12 @@ def download_playlist(download_path: str, playlist_urls: list[str], config: dict
   return len(download_list)
 
 
-def write_config(new_config_path: str) -> int:
+def write_config(new_config_path: str, bypass_replace_prompt: bool = False) -> int:
 
   new_config_path = expand_path(new_config_path)
   makedirs(path.dirname(new_config_path), exist_ok=True) # ensure path to the new config file exists
 
-  if path.isfile(new_config_path):
+  if path.isfile(new_config_path) and not bypass_replace_prompt:
     prompt = input(f"Overwrite existing file at \"{new_config_path}\"? (y/N): ").strip().lower()
     if not (prompt == "y" or prompt == "yes"):
       return 0
@@ -395,17 +409,18 @@ def write_config(new_config_path: str) -> int:
 def main():
 
   parser = argparse.ArgumentParser(description="Synchronize youtube playlists into folders without redownloading tracks")
-  parser.add_argument("-c", "--config", type=str, default=CONFIG_PATH, help="Path to config file (default: \"~/.config/plsync/config.json\").")
-  parser.add_argument("-w", "--wconf", type=str, nargs="?", default="", const=CONFIG_PATH, help="Write a default config file at the given path (default: \"~/.config/plsync/config.json\").")
+  parser.add_argument("-c", "--config", type=str, default=CONFIG_PATH, help="path to config file (default: \"~/.config/plsync/config.json\")")
+  parser.add_argument("-w", "--wconf", type=str, nargs="?", default="", const=CONFIG_PATH, help="write a default config file at the given path (default: \"~/.config/plsync/config.json\")")
+  parser.add_argument("-s", "--single-artist", action="store_true", help="write only the first artist to metadata")
   prompt_group = parser.add_mutually_exclusive_group()
-  prompt_group.add_argument("-y", "--yes", action="store_true", help="Skip the \"Continue with download?\" prompt.")
-  prompt_group.add_argument("-a", "--ask", action="store_true", help="Force the \"Continue with download?\" prompt.")
-  parser.add_argument("url", type=str, nargs="?", default="", help="Download this playlist or video into the current working directory")
+  prompt_group.add_argument("-y", "--yes", action="store_true", help="skip the \"Continue with download?\" prompt")
+  prompt_group.add_argument("-a", "--ask", action="store_true", help="force the \"Continue with download?\" prompt (if disabled in config)")
+  parser.add_argument("url", type=str, nargs="?", default="", help="download this playlist or video into the current working directory")
   args = parser.parse_args()
 
   # write config and exit if -w argument used
   if args.wconf != "":
-    return write_config(args.wconf)
+    return write_config(args.wconf, args.yes)
 
   # read config file
   config = read_config_file(args.config)
@@ -415,6 +430,12 @@ def main():
     config["ask_before_downloading"] = False
   elif args.ask:
     config["ask_before_downloading"] = True
+
+  if args.single_artist:
+    print("Single Artist")
+    config["single_artist_metadata"] = True
+
+  parse_config(config)
 
   # download url into CWD if url argument used
   if args.url:
