@@ -18,7 +18,7 @@ Install Dependencies (rsgain is optional)
 """
 
 import argparse
-import json
+import tomllib
 from os import getcwd, listdir, makedirs, path
 from shutil import which
 
@@ -27,7 +27,7 @@ from yt_dlp import YoutubeDL
 from yt_dlp.postprocessor.metadataparser import MetadataParserPP
 from yt_dlp.utils import DownloadError, ExtractorError, PostProcessingError
 
-CONFIG_PATH = "~/.config/plsync/config.json"
+DEFAULT_CONFIG_PATH = "~/.config/plsync/config.toml"
 DEFAULT_CONFIG = {
   "ask_before_downloading": True,
   "cookies_path": "~/.config/plsync/cookies.txt",
@@ -35,7 +35,7 @@ DEFAULT_CONFIG = {
   "normalize_volume": True,
   "ytdlp_quiet": True,
   "single_artist_metadata": False,
-  "playlists": [
+  "playlist": [
     {
       "path": "~/Music/Tracks",
       "urls": [ "https://music.youtube.com/watch?v=dQw4w9WgXcQ",
@@ -44,6 +44,53 @@ DEFAULT_CONFIG = {
   ]
 }
 
+DEFAULT_CONFIG_TOML = """
+# plsync configuration
+
+# Whether to show the "Continue with download?" prompt after showing how many songs will be downloaded 
+# default: true
+ask_before_downloading = true
+
+# Path to a cookies file. Up-to-date, signed-in cookies should allow downloading of age-restricted tracks
+# default: "~/.config/plsync/cookies.txt"
+cookies_path = "~/.config/plsync/cookies.txt"
+
+# yt-dlp output template for the desired filename.
+# for valid fields, see https://github.com/yt-dlp/yt-dlp#output-template
+# list all artists: "%(artists,channel|Unknown)s - %(track,title|Unknown)s.%(ext)s"
+# default: "%(artists.0,artist,channel|Unknown)s - %(track,title|Unknown)s.%(ext)s"
+filename_format = "%(artists.0,artist,channel|Unknown)s - %(track,title|Unknown)s.%(ext)s"
+
+# Run rsgain to normalize the volume after downloading
+# This will automatically disable if rsgain is not available in your PATH
+# default: true
+normalize_volume = true
+
+# Reduce output from yt-dlp to just a progressbar while downloading
+# default: true
+ytdlp_quiet = true
+
+# Only include the first artist in metadata, helpful for tracks that list the band and individual members
+# May not play nicely with tracks featuring another artist
+# default: false
+single_artist_metadata = false
+
+# Playlist items
+# path: folder to download tracks into
+# urls: list of video, track, and playlist urls to include in the path
+[[playlist]]
+path = "~/Music/Tracks"
+urls = [
+	"https://music.youtube.com/watch?v=dQw4w9WgXcQ",
+	"https://music.youtube.com/watch?v=7Iz1aYaxg_8"
+]
+
+[[playlist]]
+path = "~/Music/Beast In Black"
+urls = [
+	"https://music.youtube.com/playlist?list=OLAK5uy_nYgA6_SXlD09Kc6G0TmA91je3qDeD9lzs"
+]
+"""
 
 YDL_OPTS = {
   # 'verbose': 'true',
@@ -92,20 +139,23 @@ def expand_path(work_path:str) -> str:
   return path.abspath(path.expanduser(path.expandvars(work_path)))
 
 
-def read_config_file(config_path: str) -> dict:
+def read_config_toml(config_path: str) -> dict:
+  nondefault_config_path = False
+  if config_path != DEFAULT_CONFIG_PATH:
+    nondefault_config_path = True
   # expand vars ($HOME) and user (~)
   config_path = expand_path(config_path)
-
+  if nondefault_config_path:
+    print("Using config file", config_path)
 
   try:
-    with open(config_path, "r") as config_file:
-      print("Using config file", config_path)
-      loaded_config = json.load(config_file)
+    with open(config_path, "rb") as config_file:
+      loaded_config = tomllib.load(config_file)
       config = DEFAULT_CONFIG.copy()
       for key in config:
         if key in loaded_config:
           config[key] = loaded_config[key]
-  except IOError:
+  except OSError:
     print(f"Could not open config file \"{config_path}\", using defaults.")
     config = DEFAULT_CONFIG.copy()
   return config
@@ -149,9 +199,9 @@ def parse_config(config: dict) -> None:
       }
     )
   # verify playlist list
-  for playlist in config["playlists"]:
+  for playlist in config["playlist"]:
     if "path" not in playlist or "urls" not in playlist: # if playlist is malformed, skip it
-      config["playlists"].remove(playlist)
+      config["playlist"].remove(playlist)
       print("[CONFIG] malformed playlist (missing \"path\" or \"urls\" keys):", playlist)
     else:
       playlist["path"] = expand_path(playlist["path"])
@@ -282,8 +332,10 @@ def download_song(ytdl:YoutubeDL, slug:str) -> str:
     track_info = ytdl.extract_info(slug, download=False)
     if not track_info:
       return slug
-    if "artists" in track_info:
+    if "artists" in track_info and isinstance(track_info["artists"], list):
       print(track_info["artists"][0], end="")
+    elif "artist" in track_info:
+      print(track_info["artist"], end="")
     elif "channel" in track_info:
       print(track_info["channel"], end="")
     else:
@@ -366,10 +418,8 @@ def download_playlist(download_path: str, playlist_urls: list[str], config: dict
 
   # Download the songs
   with YoutubeDL(yt_dlp_opts) as yt_downloader: # type: ignore[arg-type]
-    num_songs_downloaded = 0
-    for slug in download_list:
-      num_songs_downloaded += 1
-      print(f"    Downloading song {num_songs_downloaded}/{len(download_list)}: ", end="", flush=True)
+    for num_songs_downloaded, slug in enumerate(download_list):
+      print(f"    Downloading song {num_songs_downloaded+1}/{len(download_list)}: ", end="", flush=True)
       error_slug = download_song(yt_downloader, slug)
       if error_slug != "":
         errored_track_slugs.append(error_slug)
@@ -379,7 +429,7 @@ def download_playlist(download_path: str, playlist_urls: list[str], config: dict
   print(f"  Downloaded {len(download_list)} songs!")
 
   if len(errored_track_slugs) > 0:
-    print(f"  Errored tracks: ({len(errored_track_slugs)}) {str(errored_track_slugs)}")
+    print(f"  Errored tracks: ({len(errored_track_slugs)}) {",  ".join(errored_track_slugs)}")
 
   return len(download_list)
 
@@ -396,8 +446,8 @@ def write_config(new_config_path: str, bypass_replace_prompt: bool = False) -> i
 
   try:
     with open(new_config_path, "w") as new_config_file:
-      json.dump(DEFAULT_CONFIG, new_config_file, indent=2)
-  except IOError:
+      new_config_file.write(DEFAULT_CONFIG_TOML)
+  except OSError:
     print(f"Error: Could not write to \"{new_config_path}\"")
     return -1
 
@@ -409,8 +459,8 @@ def write_config(new_config_path: str, bypass_replace_prompt: bool = False) -> i
 def main():
 
   parser = argparse.ArgumentParser(description="Synchronize youtube playlists into folders without redownloading tracks")
-  parser.add_argument("-c", "--config", type=str, default=CONFIG_PATH, help="path to config file (default: \"~/.config/plsync/config.json\")")
-  parser.add_argument("-w", "--wconf", type=str, nargs="?", default="", const=CONFIG_PATH, help="write a default config file at the given path (default: \"~/.config/plsync/config.json\")")
+  parser.add_argument("-c", "--config", type=str, default=DEFAULT_CONFIG_PATH, help="path to config file (default: \"~/.config/plsync/config.toml\")")
+  parser.add_argument("-w", "--wconf", type=str, nargs="?", default="", const=DEFAULT_CONFIG_PATH, help="write a default config file at the given path (default: \"~/.config/plsync/config.toml\")")
   parser.add_argument("-s", "--single-artist", action="store_true", help="write only the first artist to metadata")
   prompt_group = parser.add_mutually_exclusive_group()
   prompt_group.add_argument("-y", "--yes", action="store_true", help="skip the \"Continue with download?\" prompt")
@@ -423,7 +473,7 @@ def main():
     return write_config(args.wconf, args.yes)
 
   # read config file
-  config = read_config_file(args.config)
+  config = read_config_toml(args.config)
 
   # override ask_before_downloading if -y passed
   if args.yes:
@@ -443,7 +493,7 @@ def main():
     return 0
 
   # regular behaviour downloading playlists from config
-  for playlist in config["playlists"]:
+  for playlist in config["playlist"]:
     download_playlist(playlist["path"], playlist["urls"], config)
 
   return 0
@@ -453,4 +503,4 @@ if __name__ == "__main__":
   try:
     main()
   except KeyboardInterrupt:
-    exit(0)
+    print("\nStopping...")

@@ -1,0 +1,45 @@
+# plsync config file
+
+# Whether to show the "Continue with download?" prompt after showing how many songs will be downloaded 
+# default: true
+ask_before_downloading = true
+
+# Path to a cookies file. Up-to-date, signed-in cookies should allow downloading of age-restricted tracks
+# default: "~/.config/plsync/cookies.txt"
+cookies_path = "~/.config/plsync/cookies.txt"
+
+# yt-dlp output template for the desired filename.
+# for valid fields, see https://github.com/yt-dlp/yt-dlp#output-template
+# list all artists: "%(artists,channel|Unknown)s - %(track,title|Unknown)s.%(ext)s"
+# default: "%(artists.0,artist,channel|Unknown)s - %(track,title|Unknown)s.%(ext)s"
+filename_format = "%(artists.0,artist,channel|Unknown)s - %(track,title|Unknown)s.%(ext)s"
+
+# Run rsgain to normalize the volume after downloading
+# This will automatically disable if rsgain is not available in your PATH
+# default: true
+normalize_volume = true
+
+# Reduce output from yt-dlp to just a progressbar while downloading
+# default: true
+ytdlp_quiet = true
+
+# Only include the first artist in metadata, helpful for tracks that list the band and individual members
+# May not play nicely with tracks featuring another artist
+# default: false
+single_artist_metadata = false
+
+# Playlist items
+# path: folder to download tracks into
+# urls: list of video, track, and playlist urls to include in the path
+[[playlist]]
+path = "~/Music/Tracks"
+urls = [
+	"https://music.youtube.com/watch?v=dQw4w9WgXcQ",
+	"https://music.youtube.com/watch?v=7Iz1aYaxg_8"
+]
+
+[[playlist]]
+path = "~/Music/Beast In Black"
+urls = [
+	"https://music.youtube.com/playlist?list=OLAK5uy_nYgA6_SXlD09Kc6G0TmA91je3qDeD9lzs"
+]
